@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My classes">
+<!-- My page runs inside this document, so this policy covers it too: nothing may be sent anywhere but here and my
+     ntfy control topic (Done ticks). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://ntfy.sh; base-uri 'none'; form-action 'none'">
+<title>My classes</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:520px;margin:0 auto;padding:40px 20px}
+#msg{opacity:.75}
+</style>
+</head>
+<body>
+<p id="msg">Opening my page…</p>
+<script>
+"use strict";
+(async function () {
+  const say = (t) => { document.getElementById("msg").textContent = t; };
+  const KEY = /^[A-Za-z0-9_-]{43}$/;
+  // My key is the part after # in my link; browsers never send that part to any server. I keep it on this phone so
+  // the page still opens after I switch tabs (which changes the #).
+  let key = location.hash.slice(1);
+  try {
+    if (KEY.test(key)) localStorage.setItem("cd-key", key);
+    else key = localStorage.getItem("cd-key") || "";
+  } catch (e) {
+    if (!KEY.test(key)) key = "";
+  }
+  if (!KEY.test(key)) { say("This page only opens from my link, the one with my key after the #."); return; }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  try {
+    const r = await fetch("page.bin", {cache: "no-cache"});
+    if (!r.ok) throw new Error(r.status === 404 ? "nothing published yet" : "HTTP " + r.status);
+    const blob = new Uint8Array(await r.arrayBuffer());
+    const magic = new TextEncoder().encode("CD1");
+    if (blob.length < 31 || blob[0] !== magic[0] || blob[1] !== magic[1] || blob[2] !== magic[2]) throw new Error("that isn't my page");
+    const raw = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/") + "="), (c) => c.charCodeAt(0));
+    const k = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: blob.slice(3, 15), additionalData: magic}, k, blob.slice(15));
+    const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    const p = JSON.parse(text);
+    document.open();
+    document.write(p.html);
+    document.close();
+  } catch (e) {
+    say(e && e.name === "OperationError" ? "My key doesn't open this page: open my newest link." : "Couldn't open my page: " + ((e && e.message) || e));
+  }
+})();
+</script>
+</body>
+</html>
